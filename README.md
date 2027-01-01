@@ -1,409 +1,303 @@
-[README.md](https://github.com/user-attachments/files/37081380/README.md)
-# flask-devops-pipeline
-A two-tier Flask application with MySQL, containerized using Docker and automated through Jenkins CI/CD for cloud deployment.
-# Two-Tier Flask Application | Docker, MySQL & Jenkins CI/CD
+# DevOps Project Report: Automated CI/CD Pipeline for a 2-Tier Flask Application on AWS
 
-A hands-on DevOps learning project that packages a Python Flask web application and a MySQL database with Docker Compose, then uses a Jenkins pipeline to build and deploy the application on a Linux host such as an AWS EC2 instance.
+**Author:** Yahya Khan
+**Date:** january 1, 2027
+---
 
-> **Project status:** The repository includes the application, container configuration, and a Jenkins pipeline definition. A successful cloud deployment depends on completing the AWS, Docker, Jenkins, credentials, and network configuration steps below.
+### **Table of Contents**
+1. [Project Overview](#1-project-overview)
+2. [Architecture Diagram](#2-architecture-diagram)
+3. [Step 1: AWS EC2 Instance Preparation](#3-step-1-aws-ec2-instance-preparation)
+4. [Step 2: Install Dependencies on EC2](#4-step-2-install-dependencies-on-ec2)
+5. [Step 3: Jenkins Installation and Setup](#5-step-3-jenkins-installation-and-setup)
+6. [Step 4: GitHub Repository Configuration](#6-step-4-github-repository-configuration)
+    * [Dockerfile](#dockerfile)
+    * [docker-compose.yml](#docker-composeyml)
+    * [Jenkinsfile](#jenkinsfile)
+7. [Step 5: Jenkins Pipeline Creation and Execution](#7-step-5-jenkins-pipeline-creation-and-execution)
+8. [Conclusion](#8-conclusion)
+9. [Infrastructure Diagram](#9-infrastructure-diagram)
+10. [Work flow Diagram](#10-work-flow-diagram)
 
-## Table of contents
+---
 
-- [Project overview](#project-overview)
-- [Architecture](#architecture)
-- [Technology stack](#technology-stack)
-- [Repository structure](#repository-structure)
-- [Run locally with Docker Compose](#run-locally-with-docker-compose)
-- [Deploy on AWS EC2](#deploy-on-aws-ec2)
-- [Configure Jenkins CI/CD](#configure-jenkins-cicd)
-- [Verify the deployment](#verify-the-deployment)
-- [Useful commands](#useful-commands)
-- [Security notes](#security-notes)
-- [Learning outcomes](#learning-outcomes)
-- [Acknowledgement](#acknowledgement)
+### **1. Project Overview**
+This document outlines the step-by-step process for deploying a 2-tier web application (Flask + MySQL) on an AWS EC2 instance. The deployment is containerized using Docker and Docker Compose. A full CI/CD pipeline is established using Jenkins to automate the build and deployment process whenever new code is pushed to a GitHub repository.
 
-## Project overview
+---
 
-This project demonstrates a simple two-tier application:
+### **2. Architecture Diagram**
 
-1. **Application tier:** A Flask web application provides the web interface and application endpoints.
-2. **Database tier:** MySQL stores messages submitted through the application.
-
-Docker packages the Flask application, while Docker Compose runs the Flask and MySQL containers on a private network. Jenkins automates the checkout, image build, and deployment steps when its pipeline is triggered.
-
-### Main features
-
-- Flask application connected to a MySQL database.
-- Containerized application using Docker.
-- Multi-container orchestration using Docker Compose.
-- MySQL persistent storage using a named Docker volume.
-- Application health endpoint at `/health`.
-- Jenkins pipeline defined as code in `Jenkinsfile`.
-
-## Architecture
-
-The following diagram shows the intended flow. Jenkins and the application containers can run on the same EC2 instance in this learning setup.
-
-```mermaid
-flowchart LR
-    Dev[Developer] -->|git push| GitHub[GitHub Repository]
-    GitHub -->|SCM checkout / webhook trigger| Jenkins[Jenkins on AWS EC2]
-    Jenkins -->|docker build| Image[Flask Docker Image]
-    Jenkins -->|docker compose up| Compose[Docker Compose]
-    Compose --> Flask[Flask Application Container]
-    Compose --> MySQL[MySQL Container]
-    Flask -->|SQL over private Compose network| MySQL
-    User[Browser] -->|HTTP :5000| Flask
+```
++-----------------+      +----------------------+      +-----------------------------+
+|   Developer     |----->|     GitHub Repo      |----->|        Jenkins Server       |
+| (pushes code)   |      | (Source Code Mgmt)   |      |  (on AWS EC2)               |
++-----------------+      +----------------------+      |                             |
+                                                       | 1. Clones Repo              |
+                                                       | 2. Builds Docker Image      |
+                                                       | 3. Runs Docker Compose      |
+                                                       +--------------+--------------+
+                                                                      |
+                                                                      | Deploys
+                                                                      v
+                                                       +-----------------------------+
+                                                       |      Application Server     |
+                                                       |      (Same AWS EC2)         |
+                                                       |                             |
+                                                       | +-------------------------+ |
+                                                       | | Docker Container: Flask | |
+                                                       | +-------------------------+ |
+                                                       |              |              |
+                                                       |              v              |
+                                                       | +-------------------------+ |
+                                                       | | Docker Container: MySQL | |
+                                                       | +-------------------------+ |
+                                                       +-----------------------------+
 ```
 
-### Infrastructure diagram
+---
 
-![Infrastructure diagram](diagrams/Infrastructure.png)
+### **3. Step 1: AWS EC2 Instance Preparation**
 
-### CI/CD workflow diagram
+1.  **Launch EC2 Instance:**
+    * Navigate to the AWS EC2 console.
+    * Launch a new instance using the **Ubuntu 22.04 LTS** AMI.
+    * Select the **t2.micro** instance type for free-tier eligibility.
+    * Create and assign a new key pair for SSH access.
 
-![Project workflow](diagrams/project_workflow.png)
 
-## Technology stack
+2.  **Configure Security Group:**
+    * Create a security group with the following inbound rules:
+        * **Type:** SSH, **Protocol:** TCP, **Port:** 22, **Source:** Your IP
+        * **Type:** HTTP, **Protocol:** TCP, **Port:** 80, **Source:** Anywhere (0.0.0.0/0)
+        * **Type:** Custom TCP, **Protocol:** TCP, **Port:** 5000 (for Flask), **Source:** Anywhere (0.0.0.0/0)
+        * **Type:** Custom TCP, **Protocol:** TCP, **Port:** 8080 (for Jenkins), **Source:** Anywhere (0.0.0.0/0)
 
-| Component | Purpose |
-|---|---|
-| Python 3.11 | Application runtime |
-| Flask | Web application framework |
-| MySQL 8.4 | Relational database |
-| Docker | Containerization |
-| Docker Compose | Multi-container orchestration |
-| Jenkins | CI/CD automation |
-| Git and GitHub | Source control |
-| AWS EC2 | Example Linux deployment host |
 
-## Repository structure
+3.  **Connect to EC2 Instance:**
+    * Use SSH to connect to the instance's public IP address.
+    ```bash
+    ssh -i /path/to/key.pem ubuntu@<ec2-public-ip>
+    ```
 
-```text
-.
-├── app.py
-├── requirements.txt
-├── Dockerfile
-├── docker-compose.yml
-├── Jenkinsfile
-├── .env.example
-├── .gitignore
-├── message.sql
-├── templates/
-│   └── index.html
-└── diagrams/
-    ├── Infrastructure.png
-    ├── project_workflow.png
-    └── 01.png ... 06.png
+---
+
+### **4. Step 2: Install Dependencies on EC2**
+
+1.  **Update System Packages:**
+    ```bash
+    sudo apt update && sudo apt upgrade -y
+    ```
+
+2.  **Install Git, Docker, and Docker Compose:**
+    ```bash
+    sudo apt install git docker.io docker-compose-v2 -y
+    ```
+
+3.  **Start and Enable Docker:**
+    ```bash
+    sudo systemctl start docker
+    sudo systemctl enable docker
+    ```
+
+4.  **Add User to Docker Group (to run docker without sudo):**
+    ```bash
+    sudo usermod -aG docker $USER
+    newgrp docker
+    ```
+
+---
+
+### **5. Step 3: Jenkins Installation and Setup**
+
+1.  **Install Java (OpenJDK 17):**
+    ```bash
+    sudo apt install openjdk-17-jdk -y
+    ```
+
+2.  **Add Jenkins Repository and Install:**
+    ```bash
+    curl -fsSL [https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key](https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key) | sudo tee /usr/share/keyrings/jenkins-keyring.asc > /dev/null
+    echo deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] [https://pkg.jenkins.io/debian-stable](https://pkg.jenkins.io/debian-stable) binary/ | sudo tee /etc/apt/sources.list.d/jenkins.list > /dev/null
+    sudo apt update
+    sudo apt install jenkins -y
+    ```
+
+3.  **Start and Enable Jenkins Service:**
+    ```bash
+    sudo systemctl start jenkins
+    sudo systemctl enable jenkins
+    ```
+
+4.  **Initial Jenkins Setup:**
+    * Retrieve the initial admin password:
+        ```bash
+        sudo cat /var/lib/jenkins/secrets/initialAdminPassword
+        ```
+    * Access the Jenkins dashboard at `http://<ec2-public-ip>:8080`.
+    * Paste the password, install suggested plugins, and create an admin user.
+
+5.  **Grant Jenkins Docker Permissions:**
+    ```bash
+    sudo usermod -aG docker jenkins
+    sudo systemctl restart jenkins
+    ```
+
+---
+
+### **6. Step 4: GitHub Repository Configuration**
+
+Ensure your GitHub repository contains the following three files.
+
+#### **Dockerfile**
+This file defines the environment for the Flask application container.
+```dockerfile
+# Use an official Python runtime as a parent image
+FROM python:3.9-slim
+
+# Set the working directory in the container
+WORKDIR /app
+
+# Install system dependencies required for mysqlclient
+RUN apt-get update && apt-get install -y gcc default-libmysqlclient-dev pkg-config && \
+    rm -rf /var/lib/apt/lists/*
+
+# Copy the requirements file to leverage Docker cache
+COPY requirements.txt .
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy the rest of the application code
+COPY . .
+
+# Expose the port the app runs on
+EXPOSE 5000
+
+# Command to run the application
+CMD ["python", "app.py"]
 ```
 
-## Run locally with Docker Compose
+#### **docker-compose.yml**
+This file defines and orchestrates the multi-container application (Flask and MySQL).
+```yaml
+version: "3.8"
 
-### Prerequisites
+services:
+  mysql:
+    container_name: mysql
+    image: mysql
+    environment:
+      MYSQL_DATABASE: "devops"
+      MYSQL_ROOT_PASSWORD: "root"
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - two-tier
+    restart: always
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
 
-Install the following on your computer:
+  flask:
+    build:
+      context: .
+    container_name: two-tier-app
+    ports:
+      - "5000:5000"
+    environment:
+      - MYSQL_HOST=mysql
+      - MYSQL_USER=root
+      - MYSQL_PASSWORD=root
+      - MYSQL_DB=devops
+    networks:
+      - two-tier
+    depends_on:
+      - mysql
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
 
-- Git
-- Docker Desktop (Windows/macOS) or Docker Engine with the Docker Compose plugin (Linux)
+volumes:
+  mysql-data:
 
-Check that Docker is available:
-
-```bash
-docker --version
-docker compose version
+networks:
+  two-tier:
 ```
 
-### 1. Get the project
-
-Clone your own repository (replace the URL with your GitHub repository URL):
-
-```bash
-git clone https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
-cd YOUR-REPOSITORY
+#### **Jenkinsfile**
+This file contains the pipeline-as-code definition for Jenkins.
+```groovy
+pipeline {
+    agent any
+    stages {
+        stage('Clone Code') {
+            steps {
+                // Replace with your GitHub repository URL
+                git branch: 'main', url: '[https://github.com/your-username/your-repo.git](https://github.com/your-username/your-repo.git)'
+            }
+        }
+        stage('Build Docker Image') {
+            steps {
+                sh 'docker build -t flask-app:latest .'
+            }
+        }
+        stage('Deploy with Docker Compose') {
+            steps {
+                // Stop existing containers if they are running
+                sh 'docker compose down || true'
+                // Start the application, rebuilding the flask image
+                sh 'docker compose up -d --build'
+            }
+        }
+    }
+}
 ```
 
-### 2. Create the environment file
+---
 
-Copy the example file:
+### **7. Step 5: Jenkins Pipeline Creation and Execution**
 
-**Windows PowerShell**
+1.  **Create a New Pipeline Job in Jenkins:**
+    * From the Jenkins dashboard, select **New Item**.
+    * Name the project, choose **Pipeline**, and click **OK**.
 
-```powershell
-Copy-Item .env.example .env
-```
+2.  **Configure the Pipeline:**
+    * In the project configuration, scroll to the **Pipeline** section.
+    * Set **Definition** to **Pipeline script from SCM**.
+    * Choose **Git** as the SCM.
+    * Enter your GitHub repository URL.
+    * Verify the **Script Path** is `Jenkinsfile`.
+    * Save the configuration.
 
-**Linux/macOS**
 
-```bash
-cp .env.example .env
-```
+3.  **Run the Pipeline:**
+    * Click **Build Now** to trigger the pipeline manually for the first time.
+    * Monitor the execution through the **Stage View** or **Console Output**.
 
-Open `.env` and replace the example values with strong passwords. Keep `.env` private; it should not be committed to Git.
 
-### 3. Build and start the containers
+4.  **Verify Deployment:**
+    * After a successful build, your Flask application will be accessible at `http://<your-ec2-public-ip>:5000`.
+    * Confirm the containers are running on the EC2 instance with `docker ps`.
 
-```bash
-docker compose up -d --build
-```
+---
 
-### 4. Open the application
+### **8. Conclusion**
+The CI/CD pipeline is now fully operational. Any `git push` to the `main` branch of the configured GitHub repository will automatically trigger the Jenkins pipeline, which will build the new Docker image and deploy the updated application, ensuring a seamless and automated workflow from development to production.
 
-Visit:
 
-```text
-http://localhost:5000
-```
+### **9. Infrastructure Diagram**
+<img src="diagrams/Infrastructure.png">
 
-Check the application health endpoint:
 
-```text
-http://localhost:5000/health
-```
-
-A healthy response should return HTTP `200` with a JSON status indicating that the database is connected.
-
-### 5. Check container status and logs
-
-```bash
-docker compose ps
-docker compose logs -f
-```
-
-Stop the containers:
-
-```bash
-docker compose down
-```
-
-To remove the database volume as well:
-
-```bash
-docker compose down -v
-```
-
-**Warning:** `docker compose down -v` deletes the persisted MySQL data for this project.
-
-## Deploy on AWS EC2
-
-The following is an example single-EC2 learning deployment. Instance pricing and free-tier eligibility depend on your AWS account and current AWS terms; check the AWS pricing page before launching resources.
-
-### 1. Launch an EC2 instance
-
-1. Open the AWS EC2 console.
-2. Launch an Ubuntu Server LTS instance.
-3. Choose an instance size suitable for running Jenkins, Docker, and MySQL together. A very small instance may run out of memory.
-4. Create or select an SSH key pair and keep the private key secure.
-5. Attach a security group with only the required inbound access.
-
-### 2. Configure the security group
-
-Recommended starting rules:
-
-| Service | Port | Source |
-|---|---:|---|
-| SSH | 22 | Your public IP only |
-| Application | 5000 | Your IP only for testing |
-| Jenkins | 8080 | Your IP only, or access through a secure private route |
-
-Do **not** expose MySQL port `3306` publicly. The Compose configuration keeps MySQL on the internal Docker network.
-
-For a public production service, use a properly configured reverse proxy and HTTPS rather than exposing the Flask development port directly. Restrict Jenkins access; do not leave its administration interface open to the whole internet.
-
-### 3. Connect to EC2
-
-From a terminal on your computer:
-
-```bash
-ssh -i /path/to/your-key.pem ubuntu@YOUR_EC2_PUBLIC_IP
-```
-
-Use the actual path to your key and the public IP shown in the EC2 console.
-
-### 4. Install Git and Docker
-
-On Ubuntu:
-
-```bash
-sudo apt update
-sudo apt install -y git docker.io docker-compose-v2
-sudo systemctl enable --now docker
-```
-
-To allow the Ubuntu user to run Docker without `sudo`:
-
-```bash
-sudo usermod -aG docker $USER
-```
-
-Sign out and reconnect for the group change to take effect. Then check:
-
-```bash
-docker --version
-docker compose version
-```
-
-### 5. Get and configure the application
-
-Clone your GitHub repository on the EC2 instance:
-
-```bash
-git clone https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
-cd YOUR-REPOSITORY
-```
-
-Create the private environment file:
-
-```bash
-cp .env.example .env
-nano .env
-```
-
-Set strong, unique values for `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD`. Do not paste these passwords into GitHub, screenshots, or public logs.
-
-Start the application:
-
-```bash
-docker compose up -d --build
-docker compose ps
-```
-
-Test it from a browser using `http://YOUR_EC2_PUBLIC_IP:5000` only if your security group permits your IP on port `5000`.
-
-## Configure Jenkins CI/CD
-
-The repository contains a `Jenkinsfile` with these stages:
-
-1. **Checkout:** Jenkins checks out the repository configured in the Pipeline job.
-2. **Build Docker image:** Jenkins builds the Flask image.
-3. **Deploy with Docker Compose:** Jenkins starts or updates the Compose services.
-4. **Check deployment:** Jenkins displays the Compose service status.
-
-### 1. Install Java and Jenkins
-
-On an Ubuntu EC2 host, install a Java version supported by the Jenkins release you choose. Follow the current official Jenkins installation instructions for Ubuntu rather than relying on an old repository-key command.
-
-Official guide: https://www.jenkins.io/doc/book/installing/linux/
-
-After installation, enable and start Jenkins:
-
-```bash
-sudo systemctl enable --now jenkins
-sudo systemctl status jenkins
-```
-
-The initial setup password is available at:
-
-```bash
-sudo cat /var/lib/jenkins/secrets/initialAdminPassword
-```
-
-Open the Jenkins dashboard at:
-
-```text
-http://YOUR_EC2_PUBLIC_IP:8080
-```
-
-Only do this from an IP allowed by your security group. Complete the unlock process, install the suggested plugins, and create an administrator account.
-
-### 2. Provide Docker access to Jenkins
-
-The Jenkins agent that runs this pipeline must have Docker Engine and the Docker Compose plugin installed and must be allowed to access the Docker daemon.
-
-On a single EC2 host where the Jenkins service runs locally, one possible setup is:
-
-```bash
-sudo usermod -aG docker jenkins
-sudo systemctl restart jenkins
-```
-
-Granting access to the Docker socket is highly privileged. Only do this on a host you control and understand; a user with Docker access can effectively gain root-level control of the host.
-
-### 3. Provide database configuration securely
-
-The Compose file requires `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD`.
-
-The Jenkins pipeline currently runs `docker compose` directly. Before running it, make sure those variables are securely available to the Jenkins build environment, or that a protected `.env` file is present in the deployment directory where Compose is executed. Do not commit a real `.env` file.
-
-For a more robust deployment, configure Jenkins Credentials and update the pipeline to inject secrets at runtime. The exact credential binding depends on how Jenkins is configured and where the deployment runs.
-
-### 4. Create a Pipeline job
-
-1. From the Jenkins dashboard, choose **New Item**.
-2. Enter a job name, select **Pipeline**, and choose **OK**.
-3. In the job configuration, find the **Pipeline** section.
-4. Set **Definition** to **Pipeline script from SCM**.
-5. Select **Git** as the SCM.
-6. Enter your own GitHub repository URL.
-7. Set the branch specifier to `*/main` (or the branch you actually use).
-8. Set **Script Path** to `Jenkinsfile`.
-9. Save the job.
-
-### 5. Run the pipeline
-
-Choose **Build Now**, then open the build and inspect **Console Output** or **Stage View**.
-
-To trigger builds automatically after pushes, configure a GitHub webhook and the matching Jenkins GitHub integration. A webhook is not configured automatically by this repository.
-
-## Verify the deployment
-
-On the Docker host, run:
-
-```bash
-docker compose ps
-docker compose logs --tail=100
-```
-
-Check the health endpoint:
-
-```bash
-curl -i http://localhost:5000/health
-```
-
-From your browser, visit:
-
-```text
-http://YOUR_EC2_PUBLIC_IP:5000
-```
-
-The deployment should only be described as successful after the containers are running and the application and database health check have been verified.
-
-## Useful commands
-
-| Task | Command |
-|---|---|
-| Build and start | `docker compose up -d --build` |
-| List services | `docker compose ps` |
-| Follow logs | `docker compose logs -f` |
-| Stop services | `docker compose down` |
-| Rebuild Flask image | `docker compose build flask` |
-| Restart services | `docker compose restart` |
-| Remove containers and network | `docker compose down` |
-| Remove containers and database data | `docker compose down -v` |
-
-## Security notes
-
-- Never commit `.env`, private keys, access tokens, or real passwords.
-- Use strong, different database application and root passwords.
-- Keep MySQL private to the Docker network; do not publish port `3306` to the internet.
-- Restrict SSH and Jenkins access to trusted IPs or a private network.
-- Docker group membership is highly privileged.
-- The included single-host deployment is for learning and demonstration. It is not a hardened production architecture.
-- Review AWS costs and remove resources you no longer need.
-
-## Learning outcomes
-
-Working through this project provides practical experience with:
-
-- Building a Flask application that uses MySQL.
-- Creating a Docker image with a Dockerfile.
-- Connecting services through Docker Compose.
-- Managing application configuration with environment variables.
-- Using GitHub for source control.
-- Creating a Jenkins pipeline using a `Jenkinsfile`.
-- Deploying and checking containers on a Linux cloud virtual machine.
-
-
-
-The original repository was used as a reference and starting point. This version includes modifications to the application configuration, homepage, dependency file naming, Docker Compose setup, health endpoint, and Jenkins pipeline documentation.
-
-The source archive provided for this work did not contain a license file. This acknowledgement does not grant redistribution rights or replace permission from the original author. Confirm the applicable license or obtain permission before publishing substantial portions of the original work publicly.
+### **10. Work flow Diagram**
+<img src="diagrams/project_workflow.png">
